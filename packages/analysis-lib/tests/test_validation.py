@@ -2,6 +2,8 @@
 
 from typing import Any, Dict
 
+import pytest
+
 from analysis_lib.validation import (
     FORMAT_CSAF,
     FORMAT_CYCLONEDX,
@@ -103,6 +105,50 @@ def test_validate_cyclonedx_flags_naive_timestamp():
     doc["metadata"]["timestamp"] = "2026-07-24T00:00:00"
     errors = validate_cyclonedx(doc)
     assert errors and any("timestamp" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2026-02-30T12:00:00Z",  # no such date
+        "2023-02-29T12:00:00Z",  # not a leap year
+        "2026-99-99T99:99:99Z",  # month, day, hour, minute and second out of range
+        "2026-07-24T25:00:00Z",  # hour out of range
+        "2026-07-24T12:60:00Z",  # minute out of range
+        "2026-07-24T12:00:61Z",  # second out of range, even for a leap second
+        "2026-07-24T12:00:00+99:99",  # offset out of range
+        "2026-07-24T12:00:00+05:60",  # offset minute out of range
+        "2026-07-24T12:00:00Z\n",  # trailing newline
+        "2026-07-24T12:00:00Z ",  # trailing space
+        "2026-07-24T12:00:00\u0661Z",  # non-ASCII digit
+    ],
+)
+def test_validate_cyclonedx_flags_out_of_range_timestamp(timestamp):
+    # Well-formed timestamps whose date, time or offset values are invalid
+    # must fail the date-time format check too, not just malformed ones.
+    doc = _min_cyclonedx()
+    doc["metadata"]["timestamp"] = timestamp
+    errors = validate_cyclonedx(doc)
+    assert errors and any("timestamp" in e for e in errors)
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [
+        "2024-02-29T12:00:00Z",  # leap day
+        "2000-02-29T00:00:00Z",  # leap day in a century divisible by 400
+        "2026-12-31T23:59:59Z",
+        "2016-12-31T23:59:60Z",  # leap second
+        "2026-07-24t12:00:00z",  # lower-case T and Z
+        "2026-07-24T12:00:00.123456Z",
+        "2026-07-24T12:00:00+05:30",
+        "2026-07-24T12:00:00-23:59",
+    ],
+)
+def test_validate_cyclonedx_accepts_valid_timestamp(timestamp):
+    doc = _min_cyclonedx()
+    doc["metadata"]["timestamp"] = timestamp
+    assert validate_cyclonedx(doc) == []
 
 
 def test_validate_document_unknown_format():
